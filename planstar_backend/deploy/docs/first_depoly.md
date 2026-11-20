@@ -16,7 +16,7 @@
 | 端口暴露 | 业务端口 8098 与运维端口 9108 仅绑 `127.0.0.1`；公网只开放 Traefik 的 `80`/`443` |
 | 会话安全 | `auth.cookie_secure=true` + `allow_insecure_cookie=false`，psSession 仅经 HTTPS 传输，**不再有公网 IP 明文直连** |
 | 对象存储 | **火山引擎 TOS**，provider=`tos`（官方 SDK `ve-tos-golang-sdk/v2`），运行时启用 |
-| 短信 | 阿里云 dypnsapi，签名「恒创联众」，模板 `10001`（登录/注册） |
+| 短信 | 阿里云 dypnsapi，签名「恒创联众」，模板 `100001`（登录/注册） |
 | 数据库 | MySQL 首启自动建库建表 + 生产化补丁 + 禁用测试账号 + 创建最小权限账号（共 11 个 SQL/SH 按字典序执行） |
 
 ---
@@ -49,7 +49,7 @@ TOS 的 AK/SK、短信、TLS 均已填好，无需再改。重新打包会原样
 
 ### 1.2 短信模板
 
-代码当前只实现单一模板（`biz/auth.go` 的 `SendLoginCode`），因此只配 `PLANSTAR_NOTIFY_SMS_TEMPLATE_CODE=10001`。
+代码当前只实现单一模板（`biz/auth.go` 的 `SendLoginCode`），因此只配 `PLANSTAR_NOTIFY_SMS_TEMPLATE_CODE=100001`（号码认证服务系统赠送模板，须与赠送签名配对使用）。
 100002~100005（改绑 / 重置 / 绑新 / 验证新手机）对应后端尚未实现的流程，后续扩展时再加。
 
 ### 1.3 密钥安全
