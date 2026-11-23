@@ -11,13 +11,18 @@ import (
 	"time"
 
 	"planstar/internal/biz"
+	"planstar/internal/biz/shared"
 	"planstar/internal/platform/observability"
 	"planstar/internal/platform/pkg/errcode"
 	"planstar/internal/platform/pkg/httpx"
 	"planstar/internal/platform/pkg/session"
 )
 
-var mobileRe = regexp.MustCompile(`^1\d{10}$`)
+var (
+	mobileRe = regexp.MustCompile(`^1\d{10}$`)
+	// emailRe 只做基本格式校验；真正可达性由「验证码邮件能否收到」证明。
+	emailRe = regexp.MustCompile(`^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$`)
+)
 
 type loginRequest struct {
 	UA      string `json:"ua"`
@@ -30,6 +35,23 @@ type loginRequest struct {
 type sendCodeRequest struct {
 	UA      string `json:"ua"`
 	Captcha string `json:"captcha"`
+}
+
+// sendEmailCodeRequest / emailLoginRequest 是邮箱登录/注册请求体（ADR-0012）。
+type sendEmailCodeRequest struct {
+	EA      string `json:"ea"`
+	Captcha string `json:"captcha"`
+}
+
+type emailLoginRequest struct {
+	EA      string `json:"ea"`
+	Code    string `json:"code"`
+	Captcha string `json:"captcha"`
+}
+
+// normalizeEmail 统一小写并去空白，保证同一邮箱只对应一个账号。
+func normalizeEmail(v string) string {
+	return strings.ToLower(strings.TrimSpace(v))
 }
 
 // captchaImage 生成 image/png 图形码，明文码存 Redis，captchaId 写入 psCaptcha Cookie。
@@ -152,6 +174,123 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.InfoContext(r.Context(), "login succeeded", "mobile", maskMobile(mobile), "user_id", userID)
 	httpx.JSON(w, http.StatusOK, bean)
+}
+
+// sendEmailLoginCode 发送邮箱验证码（注册与登录共用）。
+// 契约与短信一致：业务失败恒 200 + {success:false,errorMsg}；触发限流返回 429。
+func (s *Service) sendEmailLoginCode(w http.ResponseWriter, r *http.Request) {
+	var body sendEmailCodeRequest
+	if err := httpx.ReadJSON(r, &body); err != nil {
+		if errors.Is(err, httpx.ErrBodyTooLarge) {
+			s.fail(w, r, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, &biz.SendCodeResp{Success: false, ErrorMsg: "请求格式错误"})
+		return
+	}
+	email := normalizeEmail(body.EA)
+	if !emailRe.MatchString(email) {
+		httpx.JSON(w, http.StatusOK, &biz.SendCodeResp{Success: false, ErrorMsg: "邮箱格式不正确"})
+		return
+	}
+	if body.Captcha != "" && !s.verifyCaptcha(r, body.Captcha) {
+		httpx.JSON(w, http.StatusOK, &biz.SendCodeResp{Success: false, NeedCaptcha: true, ErrorMsg: "图形验证码错误"})
+		return
+	}
+
+	cooldown, ipLimit, _, _ := s.authSettings()
+	key := "email:" + email
+	ok, reason, retryAfter := s.limit.allowSend(key, clientIP(r), cooldown, ipLimit)
+	if !ok {
+		s.log.WarnContext(r.Context(), "send email code rate limited",
+			"email", shared.MaskEmail(email), "ip", clientIP(r), "dimension", reason, "retry_after_seconds", retryAfter)
+		httpx.Error(w, r, http.StatusTooManyRequests, errcode.RateLimited,
+			"发送过于频繁，请"+strconv.Itoa(retryAfter)+"秒后再试")
+		return
+	}
+	// 分布式限流（Redis SETNX）：与手机号共用端口但键加 email: 前缀，互不影响。
+	if s.auth != nil && !s.auth.AllowSendEmailCode(r.Context(), email) {
+		s.log.WarnContext(r.Context(), "send email code rate limited (distributed)",
+			"email", shared.MaskEmail(email), "cooldown_seconds", int(cooldown.Seconds()))
+		httpx.Error(w, r, http.StatusTooManyRequests, errcode.RateLimited,
+			"发送过于频繁，请"+strconv.Itoa(int(cooldown.Seconds()))+"秒后再试")
+		return
+	}
+
+	if _, err := s.auth.SendEmailLoginCode(r.Context(), email); err != nil {
+		s.log.ErrorContext(r.Context(), "send email login code", "email", shared.MaskEmail(email), "err", err)
+		httpx.JSON(w, http.StatusOK, &biz.SendCodeResp{Success: false, ErrorMsg: "发送失败"})
+		return
+	}
+	httpx.JSON(w, http.StatusOK, &biz.SendCodeResp{Success: true})
+}
+
+// emailLogin 邮箱验证码登录：账号不存在时自动注册并签发 psSession。
+func (s *Service) emailLogin(w http.ResponseWriter, r *http.Request) {
+	var body emailLoginRequest
+	if err := httpx.ReadJSON(r, &body); err != nil {
+		if errors.Is(err, httpx.ErrBodyTooLarge) {
+			s.fail(w, r, err)
+			return
+		}
+		httpx.Error(w, r, http.StatusBadRequest, errcode.BadRequest, "请求格式错误")
+		return
+	}
+	email := normalizeEmail(body.EA)
+	if !emailRe.MatchString(email) {
+		httpx.Error(w, r, http.StatusBadRequest, errcode.BadRequest, "邮箱格式不正确")
+		return
+	}
+	if s.needEmailCaptcha(r, email, body.Captcha) {
+		loginTotal.WithLabelValues("captcha").Inc()
+		httpx.JSON(w, http.StatusOK, &biz.LoginBean{NeedCaptcha: true, User: nil})
+		return
+	}
+
+	bean, token, err := s.auth.LoginWithEmail(r.Context(), email, body.Code)
+	if err != nil {
+		loginTotal.WithLabelValues("failure").Inc()
+		observability.RecordError(r.Context(), err)
+		s.log.WarnContext(r.Context(), "email login failed", "email", shared.MaskEmail(email), "err", err)
+		key := "email:" + email
+		s.limit.bumpFail(key, loginFailWindow)
+		if s.auth != nil {
+			s.auth.BumpEmailLoginFail(r.Context(), email)
+		}
+		if errors.Is(err, biz.ErrBadRequest) {
+			httpx.Error(w, r, http.StatusBadRequest, errcode.BadRequest, "参数错误")
+			return
+		}
+		httpx.Error(w, r, http.StatusUnauthorized, errcode.Unauthorized, "登录失败，请检查验证码是否正确或已过期")
+		return
+	}
+	s.limit.resetFail("email:" + email)
+	if s.auth != nil {
+		s.auth.ResetEmailLoginFail(r.Context(), email)
+	}
+	loginTotal.WithLabelValues("success").Inc()
+
+	_, _, _, cookieSecure := s.authSettings()
+	session.DeviceIDWithOptions(w, r, cookieSecure)
+	session.SetCookie(w, token, cookieSecure)
+	var userID int64
+	if bean.User != nil {
+		userID = bean.User.UserID
+	}
+	s.log.InfoContext(r.Context(), "email login succeeded", "email", shared.MaskEmail(email), "user_id", userID, "new_user", bean.NewUser)
+	httpx.JSON(w, http.StatusOK, bean)
+}
+
+// needEmailCaptcha 邮箱登录连续失败达到阈值后要求图形码。
+func (s *Service) needEmailCaptcha(r *http.Request, email, code string) bool {
+	if code != "" {
+		return !s.verifyCaptcha(r, code)
+	}
+	_, _, threshold, _ := s.authSettings()
+	if s.limit.failCount("email:"+email, loginFailWindow) >= threshold {
+		return true
+	}
+	return s.auth != nil && s.auth.NeedsEmailCaptcha(r.Context(), email)
 }
 
 // needCaptcha 连续失败达到配置阈值后要求图形码；带码时校验 Cookie 绑定的验证码。

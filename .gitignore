@@ -46,6 +46,10 @@ bin/
 *.jks
 *.keystore
 
+# 云厂商 API 密钥导出（腾讯云控制台 SecretKey.csv 等），禁止提交
+SecretKey*.csv
+*secret*key*.csv
+
 # Develop tools
 .vscode/
 .idea/

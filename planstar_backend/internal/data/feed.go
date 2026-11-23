@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/url"
+	"strings"
 	"time"
 
 	"planstar/internal/biz"
@@ -20,7 +22,10 @@ const feedBase = `SELECT f.feed_id, COALESCE(f.title,''), COALESCE(f.content,'' 
 	       COALESCE(f.user,'{}'), COALESCE(f.activity,'{}'), COALESCE(f.tags,'[]'), COALESCE(f.images,'[]'),
 	       COALESCE(f.likes,0), COALESCE(f.views,0), f.gmt_create,
 	       EXISTS(SELECT 1 FROM planstar_community.feed_media m
-	               WHERE m.feed_id = f.feed_id AND m.media_type = 'video') AS has_video
+	               WHERE m.feed_id = f.feed_id AND m.media_type = 'video') AS has_video,
+	       COALESCE((SELECT m.url FROM planstar_community.feed_media m
+	                  WHERE m.feed_id = f.feed_id AND m.media_type = 'video'
+	                  ORDER BY m.id LIMIT 1), '') AS video_url
 	  FROM planstar_community.feed f`
 
 type feedRaw struct {
@@ -35,6 +40,7 @@ type feedRaw struct {
 	Views        int
 	CreateTime   time.Time
 	HasVideo     int
+	VideoURL     string
 }
 
 func scanFeed(sc interface {
@@ -42,7 +48,8 @@ func scanFeed(sc interface {
 }) (*feedRaw, error) {
 	raw := &feedRaw{}
 	err := sc.Scan(&raw.FeedID, &raw.Title, &raw.Content, &raw.UserJSON, &raw.ActivityJSON,
-		&raw.TagsJSON, &raw.ImagesJSON, &raw.Likes, &raw.Views, &raw.CreateTime, &raw.HasVideo)
+		&raw.TagsJSON, &raw.ImagesJSON, &raw.Likes, &raw.Views, &raw.CreateTime, &raw.HasVideo,
+		&raw.VideoURL)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -74,6 +81,8 @@ func (raw *feedRaw) post() *biz.FeedPost {
 	}
 
 	when := biz.FmtDT(raw.CreateTime)
+	// 只有拿到可播放地址才置 hasVideo，避免卡片出现点了没反应的播放角标。
+	hasVideo := raw.HasVideo > 0 && raw.VideoURL != ""
 	return &biz.FeedPost{
 		ID: raw.FeedID, TweetID: raw.FeedID,
 		Title: raw.Title, Content: raw.Content,
@@ -84,9 +93,36 @@ func (raw *feedRaw) post() *biz.FeedPost {
 		ShowID:     activity.ActivityID,
 		ActivityID: activity.ActivityID,
 		LikeCount:  raw.Likes, LikeNum: raw.Likes,
-		HasVideo: raw.HasVideo > 0, Video: raw.HasVideo > 0,
-		Body:   raw.Content,
-		Images: parseImageURLs(raw.ImagesJSON),
+		HasVideo:      hasVideo,
+		Video:         hasVideo,
+		VideoURL:      raw.VideoURL,
+		VideoPlatform: detectVideoPlatform(raw.VideoURL),
+		Body:          raw.Content,
+		Images:        parseImageURLs(raw.ImagesJSON),
+	}
+}
+
+// detectVideoPlatform 从视频地址的域名推断来源平台，供客户端选择跳转方式。
+// 只做域名判断，不解析短链（短链按 other 处理，由客户端直接打开原链接）。
+func detectVideoPlatform(rawURL string) string {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return ""
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	switch {
+	case host == "bilibili.com" || strings.HasSuffix(host, ".bilibili.com") ||
+		host == "b23.tv" || strings.HasSuffix(host, ".b23.tv"):
+		return "bilibili"
+	case host == "douyin.com" || strings.HasSuffix(host, ".douyin.com") ||
+		host == "iesdouyin.com" || strings.HasSuffix(host, ".iesdouyin.com"):
+		return "douyin"
+	default:
+		return "other"
 	}
 }
 

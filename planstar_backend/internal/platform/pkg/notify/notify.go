@@ -1,5 +1,6 @@
 // Package notify 提供短信与邮件的发送抽象。
-// 短信支持 Noop、日志与阿里云号码认证（Dypnsapi），邮件暂只内置 Noop 与日志实现。
+// 短信支持 Noop、日志与阿里云号码认证（Dypnsapi）；邮件支持日志、SMTP（腾讯云 SES）
+// 与 UnavailableEmail（生产未启用时显式失败）。
 package notify
 
 import (
@@ -26,6 +27,9 @@ type Email struct {
 	Subject string
 	Text    string
 	HTML    string
+	// TemplateData 非空时走腾讯云 SES 模板发送（键对应模板中的 {{键}}）；
+	// SMTP 与日志实现忽略该字段，继续使用 Text/HTML。
+	TemplateData map[string]string
 }
 
 // SMSSender 是短信发送端口。
@@ -45,10 +49,20 @@ type NoopSMS struct{}
 func (NoopSMS) SendCode(context.Context, string, string) error { return nil }
 func (NoopSMS) Send(context.Context, Message) error            { return nil }
 
-// NoopEmail 丢弃全部邮件。
-type NoopEmail struct{}
+// UnavailableEmail 表示生产环境未启用或配置不完整的邮件通道。
+// Send 必须显式失败，绝不能像 Noop 那样返回 nil —— 否则接口会把「未发信」当成功，
+// 用户永远收不到验证码却看不到任何错误。
+type UnavailableEmail struct {
+	Reason string
+}
 
-func (NoopEmail) Send(context.Context, Email) error { return nil }
+func (e UnavailableEmail) Send(context.Context, Email) error {
+	reason := strings.TrimSpace(e.Reason)
+	if reason == "" {
+		reason = "邮件通道未配置"
+	}
+	return fmt.Errorf("email service unavailable: %s", reason)
+}
 
 // logSMS 是本地版本专用的短信实现。
 // 依据《阿里巴巴Java开发手册（黄山版）》日志规约「用户敏感信息必须脱敏」，
@@ -125,31 +139,42 @@ func NewSMS(cfg conf.SMS, env string, log *slog.Logger) (SMSSender, error) {
 }
 
 // NewEmail 按配置构造邮件发送器：启用且 provider 为 smtp 时使用真实 SMTP 发送；
-// 未启用时生产返回 Noop、本地返回日志实现。配置不完整会 Warn 并降级为 Noop，
-// 不会把半配置状态当作「已发送」（OPEN_ITEMS C1）。
+// 本地/开发环境返回日志实现；生产未启用或配置不完整时返回 UnavailableEmail，
+// 让调用方收到明确错误，而不是把「未发送」伪装成成功（OPEN_ITEMS C1 / ADR-0012）。
 func NewEmail(cfg conf.Email, env string, log *slog.Logger) EmailSender {
 	if log == nil {
 		log = slog.Default()
 	}
-	// 本地/开发环境一律使用日志实现，绝不真发邮件，也不因半配置状态静默丢弃。
+	// 本地/开发环境一律使用日志实现，绝不真发邮件。
 	if !isProduction(env) {
 		return &logEmail{log: log}
 	}
 	if !cfg.Enabled {
-		return NoopEmail{}
+		log.Warn("email service disabled", "hint", "PLANSTAR_NOTIFY_EMAIL_ENABLED=true")
+		return UnavailableEmail{Reason: "生产环境未启用邮件服务"}
 	}
 	switch strings.ToLower(strings.TrimSpace(cfg.Provider)) {
-	case "smtp", "":
+	case "api", "ses", "tencent", "":
+		// 腾讯云 SES SendEmail API：个人实名认证可用，生产默认路径。
+		sender, err := newSESEmail(cfg, log)
+		if err != nil {
+			log.Warn("email provider misconfigured", "provider", "api", "err", err)
+			return UnavailableEmail{Reason: err.Error()}
+		}
+		log.Info("tencent ses email provider enabled", "region", cfg.Region, "template_id", cfg.TemplateID)
+		return sender
+	case "smtp":
+		// SMTP 保留实现：腾讯云自 2026-03-02 起个人认证用户不支持 SMTP，仅企业认证可用。
 		sender, err := newSMTPEmail(cfg, log)
 		if err != nil {
-			log.Warn("email provider misconfigured, messages are dropped", "err", err)
-			return NoopEmail{}
+			log.Warn("email provider misconfigured", "provider", "smtp", "err", err)
+			return UnavailableEmail{Reason: err.Error()}
 		}
 		log.Info("smtp email provider enabled", "host", cfg.SMTPHost, "port", cfg.SMTPPort)
 		return sender
 	default:
-		log.Warn("unknown email provider, messages are dropped", "provider", cfg.Provider)
-		return NoopEmail{}
+		log.Warn("unknown email provider", "provider", cfg.Provider)
+		return UnavailableEmail{Reason: "未知邮件 provider: " + cfg.Provider}
 	}
 }
 

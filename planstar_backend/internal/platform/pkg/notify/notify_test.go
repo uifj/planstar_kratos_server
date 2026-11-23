@@ -86,8 +86,8 @@ func TestLogSMSSendMasksMobile(t *testing.T) {
 	}
 }
 
-func isNoopEmail(sender EmailSender) bool {
-	_, ok := sender.(NoopEmail)
+func isUnavailableEmail(sender EmailSender) bool {
+	_, ok := sender.(UnavailableEmail)
 	return ok
 }
 
@@ -95,8 +95,8 @@ func TestNewEmail(t *testing.T) {
 	var buf bytes.Buffer
 	logger := newBufferLogger(&buf)
 
-	if got := NewEmail(conf.Email{}, "prod", logger); !isNoopEmail(got) {
-		t.Fatalf("NewEmail(prod) = %T, want NoopEmail", got)
+	if got := NewEmail(conf.Email{}, "prod", logger); !isUnavailableEmail(got) {
+		t.Fatalf("NewEmail(prod) = %T, want UnavailableEmail", got)
 	}
 
 	buf.Reset()
@@ -117,11 +117,12 @@ func TestNewEmail(t *testing.T) {
 
 	buf.Reset()
 	prod := NewEmail(conf.Email{Enabled: true}, "production", logger)
-	if _, ok := prod.(NoopEmail); !ok {
-		t.Fatalf("NewEmail(production) = %T, want NoopEmail", prod)
+	if !isUnavailableEmail(prod) {
+		t.Fatalf("NewEmail(production) = %T, want UnavailableEmail", prod)
 	}
-	if err := prod.Send(context.Background(), Email{To: "alice@example.com", Subject: "hi"}); err != nil {
-		t.Fatalf("Send() error = %v, want nil", err)
+	// 半配置必须显式失败：绝不能把「未发信」当成功，否则用户收不到验证码却无感知。
+	if err := prod.Send(context.Background(), Email{To: "alice@example.com", Subject: "hi"}); err == nil {
+		t.Fatal("Send() error = nil, want unavailable error")
 	}
 	if strings.Contains(buf.String(), "alice@example.com") {
 		t.Errorf("production log leaked full email: %q", buf.String())

@@ -113,12 +113,18 @@ notify:
     template_code: ""           # 模板变量必须为 ${code}
   email:
     enabled: false
+    # api = 腾讯云 SES SendEmail（个人实名认证可用，生产默认）；smtp 仅企业认证可用
     provider: ""
+    secret_id: ""               # PLANSTAR_NOTIFY_EMAIL_SECRET_ID
+    secret_key: ""              # PLANSTAR_NOTIFY_EMAIL_SECRET_KEY
+    region: ap-guangzhou
+    endpoint: ses.tencentcloudapi.com
+    template_id: 71144
+    from: planstar@email.planstar.top
     smtp_host: ""
     smtp_port: 465
     username: ""
     password: ""
-    from: ""
 
 # 对象存储（默认关闭；密钥仅由 PLANSTAR_STORAGE_OSS_* 环境变量注入。
 #   provider 支持 aliyun/oss 与 tos/volcengine；生产用 TOS，由 compose 注入。）

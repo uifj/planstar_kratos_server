@@ -107,13 +107,22 @@ notify:
     sign_name: ""
     template_code: ""           # 模板变量必须为 ${code}
   email:
+    # 腾讯云邮件推送 SES（ADR-0012）：发信域名 email.planstar.top 已验证，日上限 500 封，
+    # 模板 ID 71144 已审核通过；个人实名认证用户不支持 SMTP，生产走 SendEmail API。
+    # 启用需注入 PLANSTAR_NOTIFY_EMAIL_ENABLED=true 与腾讯云 API 密钥。
     enabled: false
-    provider: ""
-    smtp_host: ""
-    smtp_port: 465
-    username: ""
-    password: ""
-    from: ""
+    provider: api
+    secret_id: ""               # PLANSTAR_NOTIFY_EMAIL_SECRET_ID
+    secret_key: ""              # PLANSTAR_NOTIFY_EMAIL_SECRET_KEY
+    region: ap-guangzhou        # PLANSTAR_NOTIFY_EMAIL_REGION
+    endpoint: ses.tencentcloudapi.com
+    template_id: 71144          # PLANSTAR_NOTIFY_EMAIL_TEMPLATE_ID
+    from: planstar@email.planstar.top
+    # --- SMTP 保留配置：仅企业认证用户可用，默认不开启；切回 smtp 时再填写 ---
+    smtp_host: gz-smtp.qcloudmail.com
+    smtp_port: 465              # 465 隐式 SSL/TLS；587、25 走 STARTTLS
+    username: planstar@email.planstar.top
+    password: ""                # PLANSTAR_NOTIFY_EMAIL_PASSWORD（控制台「设置 SMTP 密码」）
 
 # 对象存储 OSS（默认关闭；密钥仅由 PLANSTAR_STORAGE_OSS_* 环境变量注入）
 storage:

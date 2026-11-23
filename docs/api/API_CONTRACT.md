@@ -6,7 +6,7 @@
 
 - **唯一事实源**：`planstar_backend/internal/service/service.go` 的 `Register` 路由表，以及同目录各 handler。
 - 服务监听 `8098`；所有路径区分大小写，使用 `METHOD /path` 精确匹配。
-- 当前注册 59 条路由，对应 **58 个唯一端点**：`GET /v1/user/` 是 `GET /v1/user` 的尾斜杠别名，复用同一 handler，本契约只记录一次。条数与集合由 `planstar_backend/internal/server/routes_test.go` 的 `TestRouteInventory` / `TestRoutesMatchContract` 双向断言，禁止只比集合不比条数。
+- 当前注册 61 条路由，对应 **60 个唯一端点**：`GET /v1/user/` 是 `GET /v1/user` 的尾斜杠别名，复用同一 handler，本契约只记录一次。条数与集合由 `planstar_backend/internal/server/routes_test.go` 的 `TestRouteInventory` / `TestRoutesMatchContract` 双向断言，禁止只比集合不比条数。
 - 成功响应为裸 JSON（无 `{code,message,data}` 信封），`Content-Type: application/json; charset=utf-8`；图片端点返回 `image/png`。
 - 请求体字段大小写敏感，允许的字段别名已在各端点列出；未列出的字段当前被忽略。
 
@@ -81,7 +81,7 @@
 
 `v1` / `v3` / `v4` 是**兼容历史客户端的既有路径**，不是后端路由版本策略：
 
-- 发码是 `POST /v3/user/sendLoginCode`，登录是 `POST /v1/user/login`。
+- 发码是 `POST /v3/user/sendLoginCode`，登录是 `POST /v1/user/login`；邮箱发码是 `POST /v3/user/sendEmailCode`，邮箱登录/注册是 `POST /v1/user/emailLogin`。
 - 企划详情（legacy activity 端点）是 `GET /v3/activities/{id}`，列表是 `GET /v1/activities`。
 - 热门动态是 `GET /v4/feed/hot`，普通动态是 `GET /v1/feed`。
 - 下单是 `POST /v3/unifiedOrder/makeOrder`，确认是 `POST /v1/unifiedOrder/confirm`。
@@ -134,6 +134,34 @@ POST /v1/user/login
 - 会话：成功下发 `psSession` Cookie + 响应头，必要时下发 `dvid`
 - 风控：同一手机号 10 分钟内失败 3 次后要求图形码
 - 错误：`400 BAD_REQUEST`（手机号/请求格式非法）、`401 UNAUTHORIZED`（密码或验证码错误）、`413 PAYLOAD_TOO_LARGE`、`500 INTERNAL`
+
+POST /v3/user/sendEmailCode
+
+- 鉴权：否
+- 请求体：
+  | 字段 | 类型 | 必填 | 说明 |
+  | --- | --- | --- | --- |
+  | `ea` | string | 是 | 邮箱，服务端 `TrimSpace` 后统一小写 |
+  | `captcha` | string | 否 | 图形码；提供时校验 `psCaptcha` Cookie |
+- 响应：同 `sendLoginCode`
+  - 正常/参数/图形码/发送失败：HTTP 200，`{success: bool, needCaptcha: bool, errorMsg?: string}`
+  - 触发邮箱冷却或 IP 限频：HTTP 429，统一错误体（`RATE_LIMITED`）
+- 说明：邮箱验证码 6 位，HMAC 摘要落 `email_login_code`，TTL 10 分钟；同一邮箱 60 秒冷却、同一 IP 每分钟 10 次；通过腾讯云邮件推送 SES `SendEmail` API + 模板 71144 发信（ADR-0012；SMTP 保留但个人实名认证不可用），发信地址 `planstar@email.planstar.top`
+- 错误：`429 RATE_LIMITED`、`413 PAYLOAD_TOO_LARGE`；业务失败仍以 `success=false` 表达
+
+POST /v1/user/emailLogin
+
+- 鉴权：否
+- 请求体：
+  | 字段 | 类型 | 必填 | 说明 |
+  | --- | --- | --- | --- |
+  | `ea` | string | 是 | 邮箱，服务端统一小写 |
+  | `code` | string | 是 | 邮箱验证码，一次性消费 |
+  | `captcha` | string | 否 | 图形码；提供时校验 `psCaptcha` Cookie |
+- 响应：裸 `LoginBean`（字段同 `POST /v1/user/login`）；`newUser=true` 表示本次验证码完成注册
+- 会话：成功下发 `psSession` Cookie + 响应头，必要时下发 `dvid`
+- 风控：单个验证码最多允许 5 次错误尝试，命中即作废；同一邮箱 10 分钟内失败 3 次后要求图形码
+- 错误：`400 BAD_REQUEST`（邮箱/请求格式非法）、`401 UNAUTHORIZED`（验证码错误或已过期）、`413 PAYLOAD_TOO_LARGE`、`500 INTERNAL`
 
 ### 7.2 企划库（legacy activity 端点 · 仅线下回报可选）
 
@@ -743,7 +771,11 @@ GET /v1/update/appcast.xml
 
 `FeedPage`：`data(FeedPost[])`、`hasMore(bool)`、`nextPageKey(int64)`
 
-`FeedPost`：`id`、`tweetId`、`title`、`content`、`author`、`userName`、`viewCount`、`readCount`、`publishedAt`、`createTime`、`tag`、`showId`、`activityId`、`likeCount`、`likeNum`、`hasVideo`、`video`、`body(omitempty)`、`images(string[],omitempty)`
+`FeedPost`：`id`、`tweetId`、`title`、`content`、`author`、`userName`、`viewCount`、`readCount`、`publishedAt`、`createTime`、`tag`、`showId`、`activityId`、`likeCount`、`likeNum`、`hasVideo`、`video`、`videoUrl(omitempty)`、`videoPlatform(omitempty)`、`body(omitempty)`、`images(string[],omitempty)`
+
+> `videoUrl` 取该动态首条 `feed_media.media_type='video'` 的原始播放地址（可能是哔哩哔哩、抖音等外部平台）；
+> `videoPlatform` 由域名推断，取值 `bilibili` / `douyin` / `other`；两者仅在存在可播放地址时下发。
+> `hasVideo` 仅在 `videoUrl` 非空时为 `true`，客户端可据此显示播放角标并按 `videoPlatform` 选择跳转方式。
 
 `FeedComment`：`id`、`author`、`userName`、`text`、`publishedAt`、`createTime`、`likeCount`
 
@@ -766,7 +798,7 @@ GET /v1/update/appcast.xml
 ### 8.10 企划域
 
 > 以下模型对应第 7.7 节，已在 `internal/biz/project.go` 落地，属于第 1 节所述
-> 58 个唯一端点。金额字段与第 3 节一致，均为**分**。
+> 60 个唯一端点。金额字段与第 3 节一致，均为**分**。
 
 `ProjectSummary`：
 `projectId(int64)`、`projectNo(string)`、`title(string)`、`subtitle(string,omitempty)`、`cover(string)`、`categoryId(int64)`、`categoryName(string)`、`projectType(string)`、`creatorId(int64)`、`creatorName(string)`、`goalAmount(int64)`、`raisedAmount(int64)`、`supporterCount(int)`、`deadline(毫秒时间戳)`、`remainingDays(int)`、`fundingStatus(string)`、`achievementRate(int, 千分比)`、`minSupportAmount(int64)`、`tags(string[])`、`isFeatured(bool)`

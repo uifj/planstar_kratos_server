@@ -91,6 +91,8 @@ func (s *Service) routes() []route {
 		{"GET /v1/user/captcha", s.captchaImage},
 		{"POST /v3/user/sendLoginCode", s.sendLoginCode},
 		{"POST /v1/user/login", s.login},
+		{"POST /v3/user/sendEmailCode", s.sendEmailLoginCode},
+		{"POST /v1/user/emailLogin", s.emailLogin},
 
 		{"GET /v1/home/banners", s.banners},
 		{"GET /v1/activities/hot", s.hotActivities},

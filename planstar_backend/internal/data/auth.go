@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"planstar/internal/biz"
@@ -145,6 +147,58 @@ func (r *AuthRepo) CreateUser(ctx context.Context, mobile string) (*biz.UserAcco
 	}, nil
 }
 
+// FindUserByEmail 按登录邮箱查用户；邮箱为空的历史行不参与匹配。
+func (r *AuthRepo) FindUserByEmail(ctx context.Context, email string) (*biz.UserAccount, error) {
+	db, err := r.d.DB("user")
+	if err != nil {
+		return nil, err
+	}
+	return scanUser(db.QueryRowContext(ctx,
+		`SELECT `+userCols+` FROM user_info WHERE email = ? LIMIT 1`, email))
+}
+
+// CreateUserWithEmail 用邮箱创建用户（邮箱验证码首次登录即注册）。
+// 并发注册时唯一索引 uk_user_email 保证只有一条成功，失败方回查已存在账号。
+func (r *AuthRepo) CreateUserWithEmail(ctx context.Context, email string) (*biz.UserAccount, error) {
+	db, err := r.d.DB("user")
+	if err != nil {
+		return nil, err
+	}
+	var userID int64
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(user_id),0)+1 FROM user_info`).Scan(&userID); err != nil {
+		return nil, err
+	}
+	hash := ""
+	if r.testCredentialPassword != "" {
+		hash, err = secret.HashPassword(r.testCredentialPassword)
+		if err != nil {
+			return nil, err
+		}
+	}
+	name := email
+	if at := strings.IndexByte(email, '@'); at > 0 {
+		name = email[:at]
+	}
+	if runes := []rune(name); len(runes) > 20 {
+		name = string(runes[:20])
+	}
+	if name == "" {
+		name = "用户"
+	}
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO user_info (user_id, user_name, mobile_no, email, password_hash, status, gmt_create, gmt_modified)
+		 VALUES (?, ?, NULL, ?, ?, 1, NOW(), NOW())`, userID, name, email, hash)
+	if err != nil {
+		if existing, findErr := r.FindUserByEmail(ctx, email); findErr == nil && existing != nil {
+			return existing, nil
+		}
+		return nil, err
+	}
+	return &biz.UserAccount{
+		UserID: userID, UserName: name, PasswordHash: hash, Status: 1,
+	}, nil
+}
+
 // CreateSession 写入登录会话（access_token 即 psSession）。
 func (r *AuthRepo) CreateSession(ctx context.Context, userID int64, loginType int, token string, expireAt time.Time, newUser bool) error {
 	db, err := r.d.DB("user")
@@ -220,4 +274,69 @@ func (r *AuthRepo) VerifyLoginCode(ctx context.Context, mobile, code string) boo
 	}
 	affected, err := res.RowsAffected()
 	return err == nil && affected == 1
+}
+
+// maxEmailCodeAttempts 单个验证码允许的最大错误尝试次数。
+const maxEmailCodeAttempts = 5
+
+// SaveEmailCode 保存邮箱验证码摘要；同一邮箱旧码立即作废。
+func (r *AuthRepo) SaveEmailCode(ctx context.Context, email, code string, expireAt time.Time) error {
+	db, err := r.d.DB("user")
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM email_login_code WHERE email = ?`, email); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO email_login_code (email, code, attempts, expire_time, gmt_create, gmt_modified)
+		 VALUES (?, ?, 0, ?, NOW(), NOW())`, email, r.codeDigest(email, code), expireAt); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// VerifyEmailCode 在校验内累加错误次数并一次性消费：
+// 命中摘要即删除（防重放），错误尝试达到 5 次立即作废，避免 6 位码被在线爆破。
+func (r *AuthRepo) VerifyEmailCode(ctx context.Context, email, code string) bool {
+	db, err := r.d.DB("user")
+	if err != nil {
+		return false
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var stored string
+	var attempts int
+	err = tx.QueryRowContext(ctx,
+		`SELECT code, attempts FROM email_login_code
+		  WHERE email = ? AND expire_time > NOW() ORDER BY id DESC LIMIT 1 FOR UPDATE`, email).
+		Scan(&stored, &attempts)
+	if err != nil {
+		return false
+	}
+	if attempts >= maxEmailCodeAttempts {
+		_, _ = tx.ExecContext(ctx, `DELETE FROM email_login_code WHERE email = ?`, email)
+		_ = tx.Commit()
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(stored), []byte(r.codeDigest(email, code))) != 1 {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE email_login_code SET attempts = attempts + 1 WHERE email = ?`, email); err != nil {
+			return false
+		}
+		return tx.Commit() == nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM email_login_code WHERE email = ?`, email); err != nil {
+		return false
+	}
+	return tx.Commit() == nil
 }

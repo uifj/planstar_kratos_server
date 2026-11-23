@@ -36,6 +36,7 @@
 | **F27** | `TRIGGER` | **DataScope 接线到可归属资源（ADR-0010 P0② 机制已落地）** | `biz/shared/datascope.go`（`ScopeSelf`/`ScopeAll` + `CanAccess`）与 `data/shared/datascope.go`（`ScopedWhere`）已落地并有单测；但 9108 现有端点（举报/企划/订单）均无「操作者归属」列，故尚未接线到具体查询 | 触发条件：运营后台出现带 `owner`/`assignee` 的资源（如审核任务单）。届时在 data 层用 `ScopedWhere` 拼 `WHERE owner=?`，单资源访问用 `CanAccess` 做 IDOR 校验（越权 → 403/404） | 不同 scope 查询结果正确；越权访问返回 403/404 |
 | **F28** | `TODO` | **剩余 11 处 `BeginTx` 迁移到 `shared.WithTx`（ADR-0010 P2⑧）** | `data/shared/tx.go` 已提供 `WithTx`；`data/user.go SetDefaultAddress` 已迁移示范；`grep -c '\.BeginTx(ctx, nil)' internal/data/*.go` 仍有 **11** 处（wallet 2、payment 2、user/shop/ops/project_write/project_idea/order/chat 各 1，不含 `tx.go` 自身） | 同 F3 口径：按 repo 逐个迁移到 `WithTx`，语义不变（失败回滚/成功提交）；迁移后 `grep -c` 单调下降 | 迁移后全量 `go test ./...` 通过，集成测试覆盖事务路径 |
 | **F29** | `TRIGGER` | **JWT access+refresh 客户端「刷新单飞」（ADR-0010 P0③ 已做跳转单飞）** | `console/src/requestErrorConfig.ts` 已加 401 跳转单飞守卫；但控制台走 cookie `psAdminToken` 会话、无 refresh 流，故「刷新单飞」不适用 | 触发条件：控制台或新客户端接入 9108 的 JWT access+refresh（ADR-0007）。届时把「单飞」模式套到 refresh 调用上（并发 401 只发一次 refresh，其余请求挂起重放） | 401 时仅一次 refresh 请求，其余并发请求复用同一新令牌 |
+| **F30** | `TODO` | **邮箱验证：官网 `/verify` 页面（后端邮箱登录已落地，ADR-0012）** | 后端已新增 `POST /v3/user/sendEmailCode`、`POST /v1/user/emailLogin`、`sql/25_email_auth.sql`，并装配 `notify.NewEmail`；但 `planstar_web/apps/web/src/app/` 仍无 `verify` 路由（仅 `/`、`/about`、`/projects`、`/rankings`），`next.config.ts:16-47` 无对应 rewrite，邮件按钮链接仍会 404 | 按 `ADR-0011` §2 实施官网 `/verify`：GET 无副作用、点击后再 POST；后端复用 `email_login_code` 校验（页面需同时输入邮箱，避免 6 位码跨邮箱碰撞）或新增按 `ea+code` 的校验端点并同步契约 | `curl -I https://www.planstar.top/verify?code=000000` 返回 200；GET 不消耗验证码；页面 POST 校验成功；`make governance` 通过 |
 
 ---
 
@@ -55,7 +56,7 @@
 | ID | 状态 | 项 | 已做的验证 | 缺什么 |
 |---|---|---|---|---|
 | **F17** | `VERIFY` | **DLQ 重放工具** | `scripts/dlq-replay.sh` 已落盘；`promtool check rules` 20 rules SUCCESS；MQ 指标有单测 | 未在**真实 RabbitMQ**（含 management 插件）上跑过 `--dry-run` 与 `--execute`；启用 MQ 的生产档位需实测重放与幂等效果 |
-| **F18** | `VERIFY` | **SMTP 邮件通道** | `notify/smtp.go` + `smtp_test.go` 用可注入的 fake `send` 覆盖 MIME/CRLF 注入/错误透传 | 未对真实 SMTP 服务器验证 `net/smtp.SendMail`、TLS/465、凭据注入与投递成功率 |
+| **F18** | `VERIFY` | **邮件通道（SES API 为主 / SMTP 保留）** | `notify/ses.go` + `ses_test.go` 用可注入的 fake `send` 覆盖模板 71144 字段、Simple base64 回退与 SDK 错误透传；`notify/smtp.go` + `smtp_test.go` 覆盖 MIME/CRLF 注入/错误透传 | 未用真实腾讯云密钥调用 `SendEmail` 验证模板投递与配额/退信；SMTP 因个人实名认证不可用，待企业认证后再做真实服务器验证 |
 | **F19** | `VERIFY` | **生产部署档位** | 本地 `docker-compose.local.yml` 三容器（mysql/redis/api）`/healthz` 200、`/readyz` 200、业务接口 200、`/metrics` 401、smoke 退出 0（`docs/local-deploy-verification.md` §7）；四份 compose `config -q` 通过 | **未做** `prod + server` 三文件叠加的真实部署/发布演练；`release.yml` 的 deploy job、Traefik 证书、Alertmanager 通知、`deploy/preflight.sh` 均未在目标环境跑过 |
 | **F20** | `VERIFY` | **前端两个 module 的 CI** | `planstar_frontend/admin` 本地 `go build ./...` 通过；CI YAML 解析出 8 个 job | `admin-go` / `admin-console` / `planstar_web` 的 CI job 未在 GitHub Actions 实际执行；`frontend/admin/console` 的 `npm test`/build 未本地验证 |
 | **F21** | `VERIFY` | **集成测试实际执行** | `go test -tags integration ./...` 退出 0，但本机/无 DSN 环境下**自动 skip**；CI `quality` job 调用 `make test-integration` 同样无 DSN 时跳过 | 需要一个带 MySQL service 的 CI job 或本地 DSN，让 `schema_integration_test.go` 与 `ops_integration_test.go` 真正执行 |

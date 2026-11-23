@@ -118,6 +118,11 @@ func run() error {
 		return err
 	}
 
+	// 邮箱验证码：腾讯云邮件推送 SES（SMTP，ADR-0012）。
+	// 本地环境固定日志实现；生产未启用或配置不完整时返回显式错误，禁止把「未发信」当成功。
+	emailSender := notify.NewEmail(c.Notify.Email, c.Server.Env, logger)
+	emailCodeSender := notify.NewCodeSender(emailSender)
+
 	// 对象存储：未启用返回 Noop，但装配点显式构造并注入 Service，
 	// 避免 conf.Storage.OSS 与 pkg/storage 处于「配置已写、能力未接线」状态（OPEN_ITEMS C2）。
 	objectStore, err := storage.NewObjectStorage(c.Storage.OSS, logger)
@@ -206,6 +211,7 @@ func run() error {
 		data.NewAuthCache(d),
 		publisher,
 		smsSender,
+		emailCodeSender,
 		logger,
 		time.Duration(c.Auth.SessionExpireDays)*24*time.Hour,
 	)

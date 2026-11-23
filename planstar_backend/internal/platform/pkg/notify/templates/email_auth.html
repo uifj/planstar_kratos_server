@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>企划星 - 邮箱验证通知</title>
+</head>
+<!--
+    腾讯云 SES 模板 71144 审核通过版本的仓库副本（ADR-0012），SMTP 按原始 MIME 发送。
+    模板变量说明（仅 2 个变量，变量与文字比例低于 1:5）：
+      {{username}}          注册时填写的用户名（由收件邮箱 @ 前缀推导并做 HTML 转义）
+      {{verification_code}} 6 位数字邮箱验证码（10 分钟内有效）
+    链接域名已写死为 https://www.planstar.top，变量只作为链接参数，禁止传入完整 URL。
+-->
+<body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;">
+    <!-- 邮件摘要（收件箱预览，不影响正文） -->
+    <div style="display: none; max-height: 0; overflow: hidden; opacity: 0; mso-hide: all;">
+        企划星账号注册邮箱验证通知：请在 10 分钟内使用验证码或验证链接完成邮箱验证。
+    </div>
+    <!-- 100% 宽度背景 -->
+    <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f4f5f7; padding: 40px 0;">
+        <tr>
+            <td align="center">
+                <!-- 邮件主体 600px 宽 -->
+                <table width="600" border="0" cellspacing="0" cellpadding="0" style="background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.05);">
+                    <!-- 顶部色带 -->
+                    <tr>
+                        <td height="4" style="background-color: #165DFF;"></td>
+                    </tr>
+                    <!-- 内容区域 -->
+                    <tr>
+                        <td style="padding: 40px 40px 20px 40px;">
+                            <!-- 品牌名称 -->
+                            <h2 style="margin: 0 0 8px 0; color: #1d2129; font-size: 24px; font-weight: 600; text-align: left;">企划星</h2>
+                            <p style="margin: 0 0 24px 0; color: #165DFF; font-size: 16px; font-weight: 600; line-height: 1.6;">邮箱验证通知</p>
+
+                            <p style="margin: 0 0 16px 0; color: #1d2129; font-size: 16px; line-height: 1.6;">尊敬的 <strong>{{username}}</strong>：</p>
+
+                            <p style="margin: 0 0 16px 0; color: #4e5969; font-size: 14px; line-height: 1.6;">
+                                您好！您正在注册企划星（PlanStar）账号。本邮件由企划星账号系统自动发送，用于验证您注册时填写的邮箱地址，确保该邮箱归您本人所有。请在 10 分钟内完成验证，验证通过后即可使用该邮箱登录和使用企划星的服务。
+                            </p>
+
+                            <p style="margin: 0 0 24px 0; color: #4e5969; font-size: 14px; line-height: 1.6;">
+                                您可以点击下方按钮一键完成验证，也可以复制邮件中的验证码，回到注册页面填写完成验证。
+                            </p>
+
+                            <!-- 按钮区域 -->
+                            <table border="0" cellspacing="0" cellpadding="0" style="margin: 30px 0;">
+                                <tr>
+                                    <td align="center" bgcolor="#165DFF" style="border-radius: 4px;">
+                                        <a href="https://www.planstar.top/verify?code={{verification_code}}" target="_blank" style="display: inline-block; padding: 14px 32px; color: #ffffff; font-size: 16px; font-weight: 500; text-decoration: none; border-radius: 4px;">一键验证邮箱</a>
+                                    </td>
+                                </tr>
+                            </table>
+
+                            <!-- 验证码 -->
+                            <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 30px 0; background-color: #f7f8fa; border-radius: 8px; border: 1px dashed #e5e6eb;">
+                                <tr>
+                                    <td align="center" style="padding: 24px;">
+                                        <p style="margin: 0 0 12px 0; color: #86909c; font-size: 13px;">或复制以下验证码，回到注册页面填写（10 分钟内有效）</p>
+                                        <div style="color: #165DFF; font-size: 32px; font-weight: bold; letter-spacing: 8px; font-family: 'Courier New', Courier, monospace;">{{verification_code}}</div>
+                                    </td>
+                                </tr>
+                            </table>
+
+                            <p style="margin: 0 0 16px 0; color: #86909c; font-size: 13px; line-height: 1.6;">
+                                如果按钮无法点击，请复制以下链接在浏览器中打开：<br>
+                                <a href="https://www.planstar.top/verify?code={{verification_code}}" style="color: #165DFF; word-break: break-all;">https://www.planstar.top/verify?code={{verification_code}}</a>
+                            </p>
+
+                            <p style="margin: 0 0 16px 0; color: #86909c; font-size: 13px; line-height: 1.6;">
+                                为了您的账号安全，验证码仅用于本次注册验证，请勿转发或告知他人。企划星工作人员不会以任何理由向您索取验证码。
+                            </p>
+
+                            <p style="margin: 0 0 16px 0; color: #86909c; font-size: 13px; line-height: 1.6;">
+                                如果这不是您本人的操作，说明有人误填了您的邮箱，请直接忽略并删除本邮件，无需进行任何操作。您的邮箱不会被注册，账号也不会被激活。
+                            </p>
+
+                            <p style="margin: 0 0 24px 0; color: #4e5969; font-size: 14px; line-height: 1.6;">
+                                感谢您使用企划星，祝您使用愉快！<br>
+                                企划星团队
+                            </p>
+                        </td>
+                    </tr>
+                    <!-- 底部信息 -->
+                    <tr>
+                        <td style="background-color: #fafafa; padding: 20px 40px; border-top: 1px solid #e5e6eb;">
+                            <p style="margin: 0; color: #86909c; font-size: 12px; line-height: 1.5; text-align: center;">
+                                本邮件由企划星账号系统自动发送，请勿直接回复。<br>
+                                © 2026 企划星团队. 保留所有权利。<br>
+                                官网：<a href="https://www.planstar.top" style="color: #86909c; text-decoration: none;">https://www.planstar.top</a>
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>

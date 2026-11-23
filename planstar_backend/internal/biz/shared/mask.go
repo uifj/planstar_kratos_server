@@ -17,3 +17,21 @@ func MaskMobile(mobile string) string {
 		return string(r[:3]) + "****" + string(r[len(r)-4:])
 	}
 }
+
+// MaskEmail 脱敏邮箱，例如 a***@example.com；无 @ 时只保留首字符。
+func MaskEmail(email string) string {
+	email = strings.TrimSpace(email)
+	at := strings.LastIndex(email, "@")
+	if at <= 0 {
+		r := []rune(email)
+		if len(r) <= 1 {
+			return "***"
+		}
+		return string(r[:1]) + "***"
+	}
+	local := []rune(email[:at])
+	if len(local) == 0 {
+		return "***" + email[at:]
+	}
+	return string(local[:1]) + "***" + email[at:]
+}

@@ -118,25 +118,31 @@ type TierSummary struct {
 
 // FeedPost 动态（契约 4.3）。
 type FeedPost struct {
-	ID          int64    `json:"id"`
-	TweetID     int64    `json:"tweetId"`
-	Title       string   `json:"title"`
-	Content     string   `json:"content"`
-	Author      string   `json:"author"`
-	UserName    string   `json:"userName"`
-	ViewCount   int      `json:"viewCount"`
-	ReadCount   int      `json:"readCount"`
-	PublishedAt string   `json:"publishedAt"`
-	CreateTime  string   `json:"createTime"`
-	Tag         string   `json:"tag"`
-	ShowID      int64    `json:"showId"`
-	ActivityID  int64    `json:"activityId"`
-	LikeCount   int      `json:"likeCount"`
-	LikeNum     int      `json:"likeNum"`
-	HasVideo    bool     `json:"hasVideo"`
-	Video       bool     `json:"video"`
-	Body        string   `json:"body,omitempty"`
-	Images      []string `json:"images,omitempty"`
+	ID          int64  `json:"id"`
+	TweetID     int64  `json:"tweetId"`
+	Title       string `json:"title"`
+	Content     string `json:"content"`
+	Author      string `json:"author"`
+	UserName    string `json:"userName"`
+	ViewCount   int    `json:"viewCount"`
+	ReadCount   int    `json:"readCount"`
+	PublishedAt string `json:"publishedAt"`
+	CreateTime  string `json:"createTime"`
+	Tag         string `json:"tag"`
+	ShowID      int64  `json:"showId"`
+	ActivityID  int64  `json:"activityId"`
+	LikeCount   int    `json:"likeCount"`
+	LikeNum     int    `json:"likeNum"`
+	HasVideo    bool   `json:"hasVideo"`
+	Video       bool   `json:"video"`
+	// VideoURL 为该动态首条视频的原始播放地址（feed_media.url），
+	// 可能来自哔哩哔哩、抖音等外部平台；无视频时省略。
+	VideoURL string `json:"videoUrl,omitempty"`
+	// VideoPlatform 由 VideoURL 域名推断，便于客户端按平台选择跳转方式：
+	// bilibili / douyin / other；无视频时省略。
+	VideoPlatform string   `json:"videoPlatform,omitempty"`
+	Body          string   `json:"body,omitempty"`
+	Images        []string `json:"images,omitempty"`
 }
 
 // FeedComment 动态评论（契约 4.3）。

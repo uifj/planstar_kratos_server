@@ -103,14 +103,30 @@ func TestBuildMIMEPlainAndHeaderInjection(t *testing.T) {
 	}
 }
 
+func TestRenderAuthEmailEscapesUsername(t *testing.T) {
+	text, htmlBody := RenderAuthEmail(`<img src=x onerror=alert(1)>`, "123456")
+	if strings.Contains(htmlBody, "<img src=x") {
+		t.Fatal("模板用户名未做 HTML 转义，存在邮件内容注入风险")
+	}
+	if strings.Contains(htmlBody, "{{username}}") || strings.Contains(htmlBody, "{{verification_code}}") {
+		t.Fatal("模板变量未被替换")
+	}
+	if !strings.Contains(htmlBody, "123456") || !strings.Contains(text, "123456") {
+		t.Fatal("验证码未写入纯文本或 HTML 正文")
+	}
+	if !strings.Contains(htmlBody, "https://www.planstar.top/verify?code=123456") {
+		t.Fatal("一键验证链接缺少固定域名或验证码参数")
+	}
+}
+
 func TestNewEmailSelection(t *testing.T) {
 	cfg := testEmailCfg()
 	if _, ok := NewEmail(cfg, "prod", nil).(*smtpEmail); !ok {
 		t.Error("生产环境启用 smtp 时应返回 *smtpEmail")
 	}
 	cfg.Enabled = false
-	if _, ok := NewEmail(cfg, "prod", nil).(NoopEmail); !ok {
-		t.Error("生产环境未启用邮件时应返回 NoopEmail")
+	if _, ok := NewEmail(cfg, "prod", nil).(UnavailableEmail); !ok {
+		t.Error("生产环境未启用邮件时应返回 UnavailableEmail")
 	}
 	if _, ok := NewEmail(cfg, "local", nil).(*logEmail); !ok {
 		t.Error("本地未启用邮件时应返回 *logEmail")

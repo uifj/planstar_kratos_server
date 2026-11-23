@@ -113,7 +113,7 @@ func TestUserUsecaseBoundary(t *testing.T) {
 
 func TestAuthUsecaseLoginBoundary(t *testing.T) {
 	// 构造函数会为 nil 依赖补安全默认值；空手机号在触达存储前即被拒绝。
-	uc := NewAuthUsecase(nil, nil, nil, nil, nil, 0)
+	uc := NewAuthUsecase(nil, nil, nil, nil, nil, nil, 0)
 	if _, _, err := uc.Login(context.Background(), "", "", ""); !errors.Is(err, ErrBadRequest) {
 		t.Errorf("Login(空手机号) = %v, want ErrBadRequest", err)
 	}

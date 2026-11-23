@@ -43,10 +43,20 @@ type SMS struct {
 	TemplateCode string `yaml:"template_code"`
 }
 
-// Email 是 SMTP 邮件配置。
+// Email 是邮件推送配置。
+//
+//	provider=api：腾讯云 SES SendEmail API（个人实名认证可用，模板 71144）；
+//	provider=smtp：保留实现，但腾讯云自 2026-03-02 起个人认证用户不支持 SMTP，默认不开启。
 type Email struct {
 	Enabled  bool   `yaml:"enabled"`
 	Provider string `yaml:"provider"`
+	// 腾讯云 API 发信（provider=api）
+	SecretID   string `yaml:"secret_id"`
+	SecretKey  string `yaml:"secret_key"`
+	Region     string `yaml:"region"`
+	Endpoint   string `yaml:"endpoint"`
+	TemplateID int    `yaml:"template_id"`
+	// SMTP 发信（provider=smtp，仅企业认证可用）
 	SMTPHost string `yaml:"smtp_host"`
 	SMTPPort int    `yaml:"smtp_port"`
 	Username string `yaml:"username"`
@@ -375,6 +385,13 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	override(&c.Notify.Email.Provider, "PLANSTAR_NOTIFY_EMAIL_PROVIDER")
+	override(&c.Notify.Email.SecretID, "PLANSTAR_NOTIFY_EMAIL_SECRET_ID")
+	override(&c.Notify.Email.SecretKey, "PLANSTAR_NOTIFY_EMAIL_SECRET_KEY")
+	override(&c.Notify.Email.Region, "PLANSTAR_NOTIFY_EMAIL_REGION")
+	override(&c.Notify.Email.Endpoint, "PLANSTAR_NOTIFY_EMAIL_ENDPOINT")
+	if err := overrideInt(&c.Notify.Email.TemplateID, "PLANSTAR_NOTIFY_EMAIL_TEMPLATE_ID"); err != nil {
+		return nil, err
+	}
 	override(&c.Notify.Email.SMTPHost, "PLANSTAR_NOTIFY_EMAIL_SMTP_HOST")
 	if err := overrideInt(&c.Notify.Email.SMTPPort, "PLANSTAR_NOTIFY_EMAIL_SMTP_PORT"); err != nil {
 		return nil, err
@@ -720,6 +737,12 @@ func applyDefaults(c *Config) {
 		if probe.TimeoutSeconds <= 0 {
 			probe.TimeoutSeconds = c.Ops.ProbeTimeoutSeconds
 		}
+	}
+	if c.Notify.Email.Region == "" {
+		c.Notify.Email.Region = "ap-guangzhou"
+	}
+	if c.Notify.Email.Endpoint == "" {
+		c.Notify.Email.Endpoint = "ses.tencentcloudapi.com"
 	}
 	if c.Notify.Email.SMTPPort <= 0 {
 		c.Notify.Email.SMTPPort = 465

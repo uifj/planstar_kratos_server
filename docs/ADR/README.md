@@ -17,6 +17,8 @@
 | [ADR-0008](./ADR-0008-audit-debt-deferral.md) | 生产审计剩余问题的技术债登记与暂缓决策 | ACCEPTED | DEBT | P0/P1 | 2026-11-19 | 登记 G0/G1 修复后剩余的 8 项阻断与 26 项风险；用户决策「先落 ADR、暂不处理」，每项给触发条件；上线闸门 G2–G5 仍有效 |
 | [ADR-0009](./ADR-0009-local-seed-gaps.md) | 本地演示数据缺口登记（订单 / 退款 / 商城） | ACCEPTED | DEBT | P2 | 2026-11-19 | 登记 `order_info`、`order_refund` 为空与唯一商品下架导致本地只能覆盖 4xx；明确补齐种子时必须满足的金额/状态/幂等不变量 |
 | [ADR-0010](./ADR-0010-archive-reference-integration.md) | 归档项目参考集成方案立项与分期执行 | ACCEPTED | ARC | P0/P1/P2 | 2026-11-19 | 采纳 `docs/research/archive-reference-integration.md` 筛选的可复用项（鉴权审计、数据权限、前端请求封装等），排除 Ent/proto/Wire/Semi 等冲突项，按 P0→P2 分期落地 |
+| [ADR-0011](./ADR-0011-email-verify-page-and-template.md) | 邮箱注册验证：邮件模板链接域名固化与官网 `/verify` 页面立项 | ACCEPTED（模板与后端已实施；官网页面待实施） | DEF | P1 | 2026-11-20 | 回应邮件服务商驳回：模板链接写死 `https://www.planstar.top` 并收敛为 2 个变量；立项 `planstar_web` 的 `/verify` 页与后端邮箱验证端点；后端能力由 ADR-0012 落地，页面实施项见 `FOLLOWUP_WORK.md` F30 |
+| [ADR-0012](./ADR-0012-email-login-tencent-ses.md) | 邮箱登录/注册：腾讯云邮件推送 SES（SendEmail API 为主，SMTP 保留不启用） | ACCEPTED（后端与 Flutter 已实施；`/verify` 页面待实施） | DEF | P1 | 2026-11-20 | 新增 `sendEmailCode` / `emailLogin` 端点与 `user_info.email`、`email_login_code` 迁移；个人实名认证不支持 SMTP，生产默认官方 SDK `SendEmail` + 模板 71144，SMTP 保留企业认证后启用；Flutter 登录页增加邮箱模式；契约 59→61 条 |
 
 **状态说明**：模板默认 `PROPOSED`；本台账中 `ACCEPTED` 表示**设计决策已选定**。ADR-0001/0002 的实施按 P0–P3 分批推进，进度见下表。
 

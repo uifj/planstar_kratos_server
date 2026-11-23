@@ -17,7 +17,7 @@
 | B1 | ✅ 已完成 | `ADR-0003`：`auth.allow_insecure_cookie` 显式豁免、`config.lite.yaml` 改 `planstar_app`、`TestLiteConfigStartsWithProductionEnv` 通过；E5/E6 一并修复 |
 | B2 | ✅ 已完成 | `ADR-0004`：`mq/dedup.go` TTL 事件 ID 幂等 + 5 个 MQ 指标 + 3 条告警（promtool 20 rules SUCCESS）+ `scripts/dlq-replay.sh`；`catalog.*` 明确为预留扩展点 |
 | B3 | ✅ 已完成 | `ADR-0005`：`internal/data/shared/errors.go` 统一映射 + 表驱动测试；`order.go` 的 1062 判断委托 shared；`dict_enum` 决策为「数据基线，不运行时读取」 |
-| C1 | ✅ 已完成 | `notify/smtp.go` 实现 SMTP（MIME/CRLF 注入过滤/可注入 send）+ `smtp_test.go`；生产启用返回真实发送器，本地仍走日志 |
+| C1 | ✅ 已完成 | `notify/ses.go` 实现腾讯云 SES `SendEmail` API（官方 SDK、模板 71144、可注入 send）+ `ses_test.go`，生产默认 `provider: api`；`notify/smtp.go` 保留（个人实名认证不支持 SMTP，待企业认证启用）+ `smtp_test.go`；未启用时 `UnavailableEmail` 显式失败，本地仍走日志 |
 | C2 | ✅ 已完成 | `wiring.go` 构造 `NewObjectStorage` 并注入 `service.Service`，`ObjectStorageEnabled()` 记录启用状态 |
 | C3 | ✅ 已完成 | 删除 `uploadMaxBodyBytes` / `uploadPathPrefix` 与 `bodyLimit` 路径放宽分支 |
 | C4 | ✅ 已完成 | 删除零调用的 `httpx.Plain` |
